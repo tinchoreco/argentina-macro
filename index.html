@@ -1686,16 +1686,15 @@ function histSaveManualPrice(tk,price){
 
 // Cache del snapshot de tickers (scrapeado server-side por GitHub Action).
 // Evita que el browser pegue contra Yahoo (que bloquea CORS).
-let _histTickersSnap=null;
-let _histTickersSnapTried=false;
-async function _histGetTickersSnapshot(){
-  if(_histTickersSnapTried)return _histTickersSnap;
-  _histTickersSnapTried=true;
-  try{
-    const r=await fetch('./data/tickers.json',{cache:'no-store'});
-    if(r.ok){_histTickersSnap=await r.json();}
-  }catch(e){/* no es fatal, hay otros fallbacks */}
-  return _histTickersSnap;
+// Se cachea la promesa (no el resultado) para que llamadas concurrentes esperen la misma descarga.
+let _histTickersSnapPromise=null;
+function _histGetTickersSnapshot(){
+  if(!_histTickersSnapPromise){
+    _histTickersSnapPromise=fetch('./data/tickers.json',{cache:'no-store'})
+      .then(r=>r.ok?r.json():null)
+      .catch(()=>null);// no es fatal, hay otros fallbacks
+  }
+  return _histTickersSnapPromise;
 }
 
 // Cache de CCL para la sesión (evita múltiples llamadas si tenés varios CEDEARs)
