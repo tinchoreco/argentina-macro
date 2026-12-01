@@ -1,0 +1,40 @@
+{
+  "source": "news.agrofy.com.ar/mercado-ganadero",
+  "source_url": "https://news.agrofy.com.ar/mercado-ganadero",
+  "series": {
+    "inmag": {
+      "label": "INMAG — Novillo Cañuelas",
+      "source": "Mercado Agroganadero",
+      "observations": [
+        {
+          "date": "2026-11-27",
+          "price": 4061.44,
+          "pct": 0.0
+        }
+      ]
+    },
+    "ternero": {
+      "label": "Índice Ternero ROSGAN",
+      "source": "ROSGAN",
+      "observations": [
+        {
+          "date": "2026-09-09",
+          "price": 6135.4,
+          "pct": -0.84
+        }
+      ]
+    },
+    "piri": {
+      "label": "PIRI Invernada ROSGAN",
+      "source": "ROSGAN",
+      "observations": [
+        {
+          "date": "2026-09-09",
+          "price": 5537.82,
+          "pct": -0.88
+        }
+      ]
+    }
+  },
+  "generated_at": "2026-12-01T13:58:04Z"
+}

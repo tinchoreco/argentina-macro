@@ -1,0 +1,7 @@
+{
+  "source": "query2.finance.yahoo.com",
+  "generated_at": "2026-12-01T13:48:00Z",
+  "tickers": {
+    "EWZ": {"date": "2026-11-28", "close": 33.27}
+  }
+}

@@ -141,6 +141,7 @@ body{transition:background .3s,color .3s}
 <button class="tab" data-tab="tab2">🏦 BCRA</button>
 <button class="tab" data-tab="tab3">📈 Activos</button>
 <button class="tab" data-tab="tab7">📊 Histórico</button>
+<button class="tab" data-tab="tab8">🐄 Hacienda</button>
 <button class="tab" data-tab="tab4">🧮 CAPM</button>
 <button class="tab" data-tab="tab5">💵 Dólares</button>
 <button class="tab" data-tab="tab6">📜 Bonos</button>
@@ -420,6 +421,29 @@ TXMD9 y bonos CER no están soportados en este endpoint y se omiten del gráfico
 </p>
 </div>
 
+<!-- ==================== TAB 8: HACIENDA (ROSGAN + Agroganadero vía agrofy) ==================== -->
+<div class="tab-content" id="tab8">
+<div class="sec">🐄 Hacienda: precios de referencia <span class="sec-tag">ROSGAN + Mercado Agroganadero</span></div>
+<div class="kpis" id="hacKpis">
+<div class="kpi s"><div class="kpi-top"><span class="kpi-em">🐂</span><span class="badge n" id="hacInmagPct">—</span></div><div class="kpi-lb">INMAG · Novillo Cañuelas</div><div class="kpi-val" id="hacInmagVal">—</div><div class="kpi-sub" id="hacInmagDate">$/kg vivo · —</div></div>
+<div class="kpi e"><div class="kpi-top"><span class="kpi-em">🐄</span><span class="badge n" id="hacTernPct">—</span></div><div class="kpi-lb">Índice Ternero ROSGAN</div><div class="kpi-val" id="hacTernVal">—</div><div class="kpi-sub" id="hacTernDate">$/kg · —</div></div>
+<div class="kpi o"><div class="kpi-top"><span class="kpi-em">📈</span><span class="badge n" id="hacPiriPct">—</span></div><div class="kpi-lb">PIRI · Invernada ROSGAN</div><div class="kpi-val" id="hacPiriVal">—</div><div class="kpi-sub" id="hacPiriDate">$/kg · —</div></div>
+</div>
+<div id="hacError" class="err" style="display:none"></div>
+<div id="hacLoading" class="mini-lo" style="display:none"><div class="spin"></div><p style="margin-top:12px">Cargando precios de hacienda...</p></div>
+<div class="cc f" id="hacChartWrap" style="display:none;margin-top:16px">
+<div class="ch"><span class="ct">Evolución histórica</span><span class="ctag" id="hacChartTag">—</span></div>
+<div class="cb t" style="height:420px"><canvas id="cHac"></canvas></div>
+</div>
+<div class="sec">📋 Serie histórica <span class="sec-tag" id="hacObsCount">—</span></div>
+<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th class="num">INMAG (Novillo)</th><th class="num">Índice Ternero</th><th class="num">PIRI (Invernada)</th></tr></thead><tbody id="hacObsBody"></tbody></table></div>
+<p style="font-size:11px;color:var(--t3);margin-top:10px;font-family:var(--fm)">
+Fuente: <a href="https://news.agrofy.com.ar/mercado-ganadero" target="_blank" style="color:var(--sky)">news.agrofy.com.ar/mercado-ganadero</a> · agregador de <strong>ROSGAN</strong> (Bolsa de Comercio de Rosario) y <strong>Mercado Agroganadero de Cañuelas</strong>.
+El scraping corre todos los días hábiles a las 16:30 ART. INMAG se actualiza diario, los índices ROSGAN mensualmente (post-remate).
+Todos los valores en pesos argentinos por kg vivo. El histórico se construye a partir de la primera corrida del scraper.
+</p>
+</div>
+
 <footer class="footer">
 <p>Datos: <a href="https://argentinadatos.com" target="_blank">ArgentinaDatos API</a> · <a href="https://www.bcra.gob.ar/apis-banco-central/" target="_blank">BCRA API</a> — Fuentes: BCRA, INDEC, CAFCI, JP Morgan, Ámbito</p>
 <p style="margin-top:6px">Dashboard generado para fines educativos — Curso Power BI</p>
@@ -453,7 +477,11 @@ function _proxyOrder(){
 }
 
 // === FETCH HELPERS ===
-async function tryF(url){const r=await fetch(url,{redirect:'follow'});if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+async function tryF(url){
+  const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),10000);
+  try{const r=await fetch(url,{redirect:'follow',signal:ctrl.signal});clearTimeout(t);if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}
+  catch(e){clearTimeout(t);throw e;}
+}
 async function fetchAPI(ep){
   const urls=[API_BASE+ep,API_BASE+ep+'/'];
   if(connMode==='direct'||connMode==='detecting'){for(const u of urls){try{const d=await tryF(u);connMode='direct';return d}catch(e){continue}}}
@@ -495,6 +523,7 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
   if(t.dataset.tab==='tab5'&&!dolLoaded)loadDolares();
   if(t.dataset.tab==='tab6'&&!bonosLoaded)loadBonos();
   if(t.dataset.tab==='tab7')loadHistorico();
+  if(t.dataset.tab==='tab8')loadHacienda();
 }));
 
 // === TAB 1: MERCADO ===
@@ -660,7 +689,15 @@ async function checkApiServer(){
 checkApiServer();
 
 async function fetchYF(url){
-  for(const p of _proxyOrder()){try{const r=await fetch(PROXIES[p].fn(url));if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();_rememberProxy(p);return d;}catch(e){continue}}
+  for(const p of _proxyOrder()){
+    try{
+      const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),8000);
+      const r=await fetch(PROXIES[p].fn(url),{signal:ctrl.signal});
+      clearTimeout(t);
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const d=await r.json();_rememberProxy(p);return d;
+    }catch(e){continue}
+  }
   throw new Error('No se pudo conectar a Yahoo Finance');
 }
 
@@ -1180,8 +1217,24 @@ let bonosLoaded=false,cBonCurve,cBonIdx;
 let bonByTk={},bonHoldings=[];
 
 async function fetchD912(ep){
-  for(const p of _proxyOrder()){try{const r=await fetch(PROXIES[p].fn(D912+ep));if(r.ok){const d=await r.json();_rememberProxy(p);return d;}}catch(e){}}
-  try{const r=await fetch(D912+ep);if(r.ok)return await r.json()}catch(e){}
+  // data912 habilita CORS para tinchoreco.github.io — probar DIRECTO primero.
+  // Timeout agresivo para no colgarse si el host no resuelve (DNS issues locales).
+  try{
+    const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),8000);
+    const r=await fetch(D912+ep,{signal:ctrl.signal});
+    clearTimeout(t);
+    if(r.ok)return await r.json();
+  }catch(e){console.info('[d912] directo falló para '+ep+':',e.message||e);}
+  // Fallback: proxies CORS (por si cambia la política de CORS de data912 o
+  // el DNS local no resuelve el dominio)
+  for(const p of _proxyOrder()){
+    try{
+      const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),8000);
+      const r=await fetch(PROXIES[p].fn(D912+ep),{signal:ctrl.signal});
+      clearTimeout(t);
+      if(r.ok){const d=await r.json();_rememberProxy(p);return d;}
+    }catch(e){}
+  }
   throw new Error('data912 no responde ('+ep+')');
 }
 function bonMedian(arr){const v=arr.map(x=>x.c).filter(x=>x>0).sort((a,b)=>a-b);return v.length?v[Math.floor(v.length/2)]:null;}
@@ -1394,8 +1447,27 @@ const HIST_DEFAULT_OPS=[
 ];
 // Mapeo de bonos AR conocidos a su mercado de cotización (CCL o MEP)
 const HIST_AR_BONDS={GD41:'CCL',GD30:'CCL',GD35:'CCL',GD38:'CCL',GD46:'CCL',AL41:'MEP',AL30:'MEP',AL35:'MEP',AE38:'MEP',AO27:'MEP',AO20:'MEP'};
+// Ratios de CEDEARs en BYMA (cuántos CEDEARs representan 1 acción/ETF original).
+// Al mostrar precios en ARS: precio_cedear_ARS = (precio_USD_Yahoo × CCL) / ratio
+// Fuente: BYMA / rukiportfolio.com/en/ratios-cedears
+const HIST_CEDEAR_RATIOS={
+  EWZ:2,   // iShares MSCI Brazil ETF
+  SPY:60,  // S&P 500 (actualizado 2026, antes 20)
+  QQQ:20,  // Nasdaq 100
+  AAPL:10, GOOGL:29, MSFT:5, META:6, AMZN:4, NVDA:10, TSLA:30, NFLX:6,
+  BRKB:52, KO:3, DIS:5, JPM:4, V:4, WMT:3, PFE:2, XOM:2, BAC:2, NU:1,
+  MELI:2
+};
 // Colores por ticker (persistentes para el gráfico)
 const HIST_COLORS=['#2563eb','#d97706','#7c3aed','#059669','#dc2626','#0891b2','#ea580c','#be123c','#4338ca','#15803d','#9333ea','#0d9488'];
+
+// Timeout wrapper para promesas que pueden colgarse indefinidamente (proxies CORS, APIs externas)
+function _histWithTimeout(promise,ms,label){
+  return new Promise((resolve,reject)=>{
+    const t=setTimeout(()=>reject(new Error('timeout '+ms+'ms ('+label+')')),ms);
+    promise.then(v=>{clearTimeout(t);resolve(v);},e=>{clearTimeout(t);reject(e);});
+  });
+}
 
 let histOps=[];
 let cHist=null;
@@ -1482,22 +1554,26 @@ async function histRenderChart(){
   const tickers=[...new Set(histOps.map(o=>o.ticker.toUpperCase()))];
   if(!tickers.length){
     document.getElementById('histChartWrap').style.display='none';
+    document.getElementById('histLoading').style.display='none';
     return;
   }
   document.getElementById('histLoading').style.display='block';
   document.getElementById('histChartWrap').style.display='none';
   const seriesByTk={};const skipped=[];
-  for(const tk of tickers){
-    try{const s=await histFetchSeries(tk,period);
-      const filtered=histFilterByPeriod(s,days);
-      if(Object.keys(filtered).length<2){skipped.push(tk+' (sin datos en el período)');continue;}
-      seriesByTk[tk]=histNormalize(filtered);
-    }catch(e){console.warn('Fallo serie '+tk+':',e);skipped.push(tk+' ('+e.message+')');}
-  }
+  // Fetch en PARALELO con timeout de 15s por ticker. Si uno cuelga, no bloquea a los demás.
+  const settled=await Promise.allSettled(tickers.map(tk=>_histWithTimeout(histFetchSeries(tk,period),15000,tk)));
+  settled.forEach((res,i)=>{
+    const tk=tickers[i];
+    if(res.status==='rejected'){console.warn('[hist chart] Fallo serie '+tk+':',res.reason?.message||res.reason);skipped.push(tk+' ('+(res.reason?.message||'error')+')');return;}
+    const s=res.value;
+    const filtered=histFilterByPeriod(s,days);
+    if(Object.keys(filtered).length<2){skipped.push(tk+' (sin datos en el período)');return;}
+    seriesByTk[tk]=histNormalize(filtered);
+  });
   document.getElementById('histLoading').style.display='none';
   if(!Object.keys(seriesByTk).length){
     const err=document.getElementById('histError');
-    err.innerHTML='⚠ No se pudieron cargar datos para ningún ticker.<br>'+(skipped.length?'Omitidos: '+skipped.join(', '):'');
+    err.innerHTML='⚠ No se pudieron cargar datos para ningún ticker.<br>'+(skipped.length?'<small style="color:var(--t3)">Omitidos: '+skipped.join(', ')+'</small>':'');
     err.style.display='block';return;
   }
   // Unificar fechas: eje x = unión de todas las fechas, ordenadas
@@ -1608,6 +1684,36 @@ function histSaveManualPrice(tk,price){
   delete _histLastPrice[tk.toUpperCase()];
 }
 
+// Cache del snapshot de tickers (scrapeado server-side por GitHub Action).
+// Evita que el browser pegue contra Yahoo (que bloquea CORS).
+let _histTickersSnap=null;
+let _histTickersSnapTried=false;
+async function _histGetTickersSnapshot(){
+  if(_histTickersSnapTried)return _histTickersSnap;
+  _histTickersSnapTried=true;
+  try{
+    const r=await fetch('./data/tickers.json',{cache:'no-store'});
+    if(r.ok){_histTickersSnap=await r.json();}
+  }catch(e){/* no es fatal, hay otros fallbacks */}
+  return _histTickersSnap;
+}
+
+// Cache de CCL para la sesión (evita múltiples llamadas si tenés varios CEDEARs)
+let _histCCL=null;
+async function _histGetCCL(){
+  if(_histCCL!=null)return _histCCL;
+  try{
+    // ArgentinaDatos tiene /cotizaciones/dolares/contadoconliqui con el último valor
+    const data=await fetchAPI('/cotizaciones/dolares/contadoconliqui');
+    // La respuesta puede ser un objeto con {venta,compra,fecha} o un array
+    let venta=null;
+    if(Array.isArray(data)&&data.length){const last=data[data.length-1];venta=last?.venta;}
+    else if(data&&typeof data==='object'){venta=data.venta;}
+    if(venta&&venta>0){_histCCL=venta;console.info('[hist] CCL cargado:',venta);return venta;}
+  }catch(e){console.warn('[hist] Fallo al cargar CCL:',e.message);}
+  return null;
+}
+
 // Yahoo via proxy, detectando respuestas vacías o de error
 async function _histTryYahoo(tk){
   const url='https://query2.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(tk)+'?range=5d&interval=1d';
@@ -1663,27 +1769,48 @@ async function histFetchLastPrice(tk){
       _histLastPrice[upper]=row?row.c:null;
       if(!row)console.info('[hist] '+upper+' no está en /live/arg_bonds');
     }else{
-      // Para acciones/ETFs: cascada API local → Yahoo → Stooq
+      // Para acciones/ETFs: cascada data/tickers.json → API local → Yahoo → Stooq
       let last=null;
+      // Intento 0: data/tickers.json (scrapeado diariamente por GitHub Action)
+      try{
+        const snap=await _histGetTickersSnapshot();
+        if(snap&&snap.tickers&&snap.tickers[upper]){
+          last=snap.tickers[upper].close;
+          console.info('[hist] '+upper+' desde data/tickers.json: USD '+last+' ('+snap.tickers[upper].date+')');
+        }
+      }catch(e){console.info('[hist] data/tickers.json no disponible:',e.message);}
       // Intento 1: API local si está disponible
-      if(apiServerAvailable===null){try{await checkApiServer();}catch(e){}}
-      if(apiServerAvailable){
-        try{
-          const data=await fetchLocal('/ticker/'+encodeURIComponent(upper)+'?period=5d');
-          if(data&&!data.error){
-            last=data.last_price||data.price||data.regularMarketPrice||(data.history&&data.history.length?data.history[data.history.length-1].close:null);
-          }
-        }catch(e){console.info('[hist] API local falló para '+upper+':',e.message);}
-      }
-      // Intento 2: Yahoo via proxy CORS
       if(last==null){
-        try{last=await _histTryYahoo(upper);}
+        if(apiServerAvailable===null){try{await checkApiServer();}catch(e){}}
+        if(apiServerAvailable){
+          try{
+            const data=await fetchLocal('/ticker/'+encodeURIComponent(upper)+'?period=5d');
+            if(data&&!data.error){
+              last=data.last_price||data.price||data.regularMarketPrice||(data.history&&data.history.length?data.history[data.history.length-1].close:null);
+            }
+          }catch(e){console.info('[hist] API local falló para '+upper+':',e.message);}
+        }
+      }
+      // Intento 2: Yahoo via proxy CORS (con timeout 8s)
+      if(last==null){
+        try{last=await _histWithTimeout(_histTryYahoo(upper),8000,'yahoo:'+upper);}
         catch(e){console.info('[hist] Yahoo falló para '+upper+':',e.message);}
       }
-      // Intento 3: Stooq (fallback)
+      // Intento 3: Stooq fallback (con timeout 8s)
       if(last==null){
-        try{last=await _histTryStooq(upper);if(last!=null)console.info('[hist] Stooq respondió para '+upper+':',last);}
+        try{last=await _histWithTimeout(_histTryStooq(upper),8000,'stooq:'+upper);if(last!=null)console.info('[hist] Stooq respondió para '+upper+':',last);}
         catch(e){console.info('[hist] Stooq falló para '+upper+':',e.message);}
+      }
+      // Si el ticker es un CEDEAR, convertir precio USD → ARS vía CCL y aplicar ratio
+      if(last!=null&&HIST_CEDEAR_RATIOS[upper]){
+        try{
+          const ccl=await _histWithTimeout(_histGetCCL(),5000,'ccl');
+          if(ccl){
+            const priceUsd=last;
+            last=(last*ccl)/HIST_CEDEAR_RATIOS[upper];
+            console.info('[hist] '+upper+' convertido: USD '+priceUsd+' × CCL '+ccl+' / ratio '+HIST_CEDEAR_RATIOS[upper]+' = ARS '+last.toFixed(2));
+          }else{console.warn('[hist] No se pudo obtener CCL para convertir '+upper);}
+        }catch(e){console.warn('[hist] Error convirtiendo '+upper+' a ARS:',e.message);}
       }
       _histLastPrice[upper]=last!=null?last:null;
       if(last==null)console.info('[hist] Ninguna fuente devolvió precio para '+upper+'. Podés cargarlo manual con histSaveManualPrice("'+upper+'", <precio>).');
@@ -1850,6 +1977,112 @@ async function loadHistorico(){
   histRenderOpsTable();
   histRenderPivot();
   await histRenderChart();
+}
+
+// ==================== TAB 8: HACIENDA ====================
+// Lee data/hacienda.json (scrapeado diariamente por GitHub Actions desde agrofy)
+// y renderiza 3 KPIs + gráfico + tabla.
+
+let hacLoaded=false;
+let cHac=null;
+
+function hacFmtPrice(v){if(v==null)return '—';return '$'+Number(v).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function hacFmtPct(v){if(v==null)return '—';const s=v>=0?'+':'';return s+Number(v).toFixed(2)+'%';}
+function hacFmtDate(iso){if(!iso)return '—';const [y,m,d]=iso.split('-');return d+'/'+m+'/'+y;}
+
+async function loadHacienda(){
+  if(hacLoaded)return;
+  const err=document.getElementById('hacError');
+  err.style.display='none';
+  document.getElementById('hacLoading').style.display='block';
+  try{
+    const r=await fetch('./data/hacienda.json',{cache:'no-store'});
+    if(!r.ok)throw new Error('HTTP '+r.status+' — ¿existe data/hacienda.json en el repo?');
+    const data=await r.json();
+    hacRender(data);
+    hacLoaded=true;
+  }catch(e){
+    console.warn('[hac] Fallo cargar hacienda:',e);
+    err.innerHTML='⚠ No se pudo cargar los datos de hacienda.<br><small>'+(e.message||e)+'</small><br><small style="color:var(--t3)">Para generar el archivo por primera vez: correr el workflow "Scrape hacienda" desde la pestaña Actions del repo.</small>';
+    err.style.display='block';
+  }finally{
+    document.getElementById('hacLoading').style.display='none';
+  }
+}
+
+function hacRender(data){
+  const S=data.series||{};
+  // KPIs: último dato de cada serie
+  const render=(key,valEl,pctEl,dateEl,unitPrefix)=>{
+    const obs=S[key]?.observations||[];
+    if(!obs.length){
+      document.getElementById(valEl).textContent='—';
+      document.getElementById(pctEl).textContent='—';
+      document.getElementById(dateEl).textContent=unitPrefix+' · sin datos';
+      return;
+    }
+    const last=obs[obs.length-1];
+    document.getElementById(valEl).textContent=hacFmtPrice(last.price);
+    const pctBadge=document.getElementById(pctEl);
+    pctBadge.textContent=hacFmtPct(last.pct);
+    pctBadge.classList.remove('n','p');
+    pctBadge.classList.add(last.pct!=null&&last.pct>=0?'p':'n');
+    document.getElementById(dateEl).textContent=unitPrefix+' · '+hacFmtDate(last.date);
+  };
+  render('inmag','hacInmagVal','hacInmagPct','hacInmagDate','$/kg vivo');
+  render('ternero','hacTernVal','hacTernPct','hacTernDate','$/kg');
+  render('piri','hacPiriVal','hacPiriPct','hacPiriDate','$/kg');
+
+  // Tabla histórica: unión de fechas, una fila por fecha
+  const allDates=new Set();
+  ['inmag','ternero','piri'].forEach(k=>(S[k]?.observations||[]).forEach(o=>allDates.add(o.date)));
+  const dates=[...allDates].sort().reverse();// más recientes arriba
+  const byKeyDate={};
+  ['inmag','ternero','piri'].forEach(k=>{
+    byKeyDate[k]={};(S[k]?.observations||[]).forEach(o=>{byKeyDate[k][o.date]=o.price;});
+  });
+  const tb=document.getElementById('hacObsBody');
+  if(!dates.length){
+    tb.innerHTML='<tr><td colspan="4" style="color:var(--t3)">Sin observaciones. El scraper no corrió aún.</td></tr>';
+  }else{
+    tb.innerHTML=dates.map(d=>{
+      return '<tr><td class="mono">'+hacFmtDate(d)+'</td>'+
+        '<td class="num mono">'+hacFmtPrice(byKeyDate.inmag[d])+'</td>'+
+        '<td class="num mono">'+hacFmtPrice(byKeyDate.ternero[d])+'</td>'+
+        '<td class="num mono">'+hacFmtPrice(byKeyDate.piri[d])+'</td></tr>';
+    }).join('');
+  }
+  document.getElementById('hacObsCount').textContent=dates.length+' observacion'+(dates.length===1?'':'es');
+
+  // Gráfico de evolución: doble eje (INMAG vs índices ROSGAN) — escalas distintas
+  const chartDates=dates.slice().reverse();// orden cronológico ascendente
+  const inmagData=chartDates.map(d=>byKeyDate.inmag[d]??null);
+  const ternData=chartDates.map(d=>byKeyDate.ternero[d]??null);
+  const piriData=chartDates.map(d=>byKeyDate.piri[d]??null);
+  if(cHac)cHac.destroy();
+  cHac=new Chart(document.getElementById('cHac'),{
+    type:'line',
+    data:{labels:chartDates.map(hacFmtDate),datasets:[
+      {label:'INMAG (Novillo)',data:inmagData,borderColor:'#2563eb',backgroundColor:'#2563eb',tension:.2,pointRadius:3,pointHoverRadius:5,yAxisID:'yNov',spanGaps:true},
+      {label:'Índice Ternero',data:ternData,borderColor:'#d97706',backgroundColor:'#d97706',tension:.2,pointRadius:3,pointHoverRadius:5,yAxisID:'yTern',spanGaps:true},
+      {label:'PIRI (Invernada)',data:piriData,borderColor:'#7c3aed',backgroundColor:'#7c3aed',tension:.2,pointRadius:3,pointHoverRadius:5,yAxisID:'yTern',spanGaps:true,borderDash:[4,3]},
+    ]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{labels:{usePointStyle:true,boxWidth:8,font:{size:11}}},
+        tooltip:{...tt,callbacks:{label:(ctx)=>ctx.parsed.y==null?null:ctx.dataset.label+': '+hacFmtPrice(ctx.parsed.y)}}
+      },
+      scales:{
+        yNov:{position:'left',title:{display:true,text:'INMAG — Novillo ($/kg vivo)',color:'#2563eb'},grid:{color:'rgba(0,0,0,.06)'}},
+        yTern:{position:'right',title:{display:true,text:'ROSGAN — Ternero/PIRI ($/kg)',color:'#d97706'},grid:{display:false}},
+        x:{grid:{display:false},ticks:{maxTicksLimit:12,font:{size:10}}}
+      }
+    }
+  });
+  document.getElementById('hacChartWrap').style.display='block';
+  document.getElementById('hacChartTag').textContent=dates.length+' observaciones · actualizado '+(data.generated_at?new Date(data.generated_at).toLocaleDateString('es-AR'):'—');
 }
 
 // === INIT ===
