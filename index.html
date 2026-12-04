@@ -409,7 +409,7 @@ Las operaciones se guardan en tu navegador (localStorage) y no se publican al re
 <div class="tbl-wrap"><table class="tbl" id="histPivotTbl"><thead id="histPivotHead"></thead><tbody id="histPivotBody"></tbody></table></div>
 <p style="font-size:11px;color:var(--t3);margin-top:8px;font-family:var(--fm)">
 Valor de compra = promedio ponderado por <code>peso</code> de todas las compras del ticker (precio por lámina de 100 VN para bonos AR).
-Valor hoy = último cierre disponible desde data912 (bonos soberanos USD) → Yahoo (acciones/ETFs) → Stooq (fallback). Variación = (hoy / compra − 1) × 100.<br>
+Valor hoy = último precio en data912: bonos soberanos y CEDEARs (precio real en pesos en BYMA, ej. EWZ). Si un ticker no cotiza como CEDEAR, se busca en Yahoo/Stooq en USD y se pasa a pesos con CCL ÷ ratio. Variación = (hoy / compra − 1) × 100.<br>
 <strong>Precios manuales</strong>: podés hacer click en cualquier celda de "Precio hoy" para cargar un valor manual (útil para bonos CER como TXMD9 que ninguna API expone). El valor se guarda en localStorage y se marca con ✏️.
 </p>
 <div class="sec">📋 Libro de operaciones <span class="sec-tag" id="histOpsCount">0 operaciones</span></div>
@@ -1521,9 +1521,16 @@ async function histFetchSeries(tk,period){
   const key=tk+'|'+period;
   if(_histCache[key])return _histCache[key];
   const src=histTickerSource(tk);
-  let series;
+  let series=null;
   if(src==='data912'){series=await histFetchArBond(tk);}
-  else{series=await histFetchYahoo(tk,period);}
+  else{
+    // CEDEARs: histórico real en pesos desde data912 (mismo precio que BYMA)
+    try{
+      const h=await fetchD912('/historical/cedears/'+encodeURIComponent(tk));
+      if(Array.isArray(h)&&h.length){series={};h.forEach(p=>{if(p.date&&p.c)series[p.date.slice(0,10)]=p.c;});}
+    }catch(e){console.info('[hist] '+tk+' no está como CEDEAR en data912:',e.message);}
+    if(!series||!Object.keys(series).length)series=await histFetchYahoo(tk,period);
+  }
   _histCache[key]=series;return series;
 }
 
@@ -1686,6 +1693,13 @@ function histSaveManualPrice(tk,price){
 
 // Cache del snapshot de tickers (scrapeado server-side por GitHub Action).
 // Evita que el browser pegue contra Yahoo (que bloquea CORS).
+// Panel de CEDEARs de BYMA vía data912 (precios en pesos). Una descarga por sesión.
+let _histCedearsPromise=null;
+function _histGetCedears(){
+  if(!_histCedearsPromise)_histCedearsPromise=fetchD912('/live/arg_cedears').catch(e=>{_histCedearsPromise=null;throw e;});
+  return _histCedearsPromise;
+}
+
 // Se cachea la promesa (no el resultado) para que llamadas concurrentes esperen la misma descarga.
 let _histTickersSnapPromise=null;
 function _histGetTickersSnapshot(){
@@ -1768,10 +1782,18 @@ async function histFetchLastPrice(tk){
       _histLastPrice[upper]=row?row.c:null;
       if(!row)console.info('[hist] '+upper+' no está en /live/arg_bonds');
     }else{
-      // Para acciones/ETFs: cascada data/tickers.json → API local → Yahoo → Stooq
+      // Para acciones/ETFs: primero el precio real del CEDEAR en pesos (data912/BYMA);
+      // si no cotiza como CEDEAR: data/tickers.json → API local → Yahoo → Stooq, en USD.
       let last=null;
-      // Intento 0: data/tickers.json (scrapeado diariamente por GitHub Action)
+      let alreadyARS=false;
       try{
+        const ced=await _histWithTimeout(_histGetCedears(),10000,'cedears');
+        const row=Array.isArray(ced)?ced.find(x=>(x.symbol||'').toUpperCase()===upper):null;
+        const px=row?(row.c||row.px_bid||row.px_ask):null;
+        if(px){last=px;alreadyARS=true;console.info('[hist] '+upper+' CEDEAR BYMA (data912): ARS '+px);}
+      }catch(e){console.info('[hist] CEDEARs data912 no disponible:',e.message);}
+      // Intento 0: data/tickers.json (scrapeado diariamente por GitHub Action)
+      if(last==null)try{
         const snap=await _histGetTickersSnapshot();
         if(snap&&snap.tickers&&snap.tickers[upper]){
           last=snap.tickers[upper].close;
@@ -1801,7 +1823,7 @@ async function histFetchLastPrice(tk){
         catch(e){console.info('[hist] Stooq falló para '+upper+':',e.message);}
       }
       // Si el ticker es un CEDEAR, convertir precio USD → ARS vía CCL y aplicar ratio
-      if(last!=null&&HIST_CEDEAR_RATIOS[upper]){
+      if(last!=null&&!alreadyARS&&HIST_CEDEAR_RATIOS[upper]){
         try{
           const ccl=await _histWithTimeout(_histGetCCL(),5000,'ccl');
           if(ccl){
